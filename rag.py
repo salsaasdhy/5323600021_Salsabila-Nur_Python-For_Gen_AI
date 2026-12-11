@@ -1,30 +1,138 @@
-# utils/rag.py ← retrieval helpers  (tambahan: isi tidak ada di modul)
-import chromadb
-import streamlit as st
-from utils.clients import get_openai_client
+# src/routers/rag.py
+from fastapi import APIRouter, Request, HTTPException, Depends
+from pydantic import BaseModel, Field
+from typing import Optional
+import time
+
+router = APIRouter()
 
 
-@st.cache_resource
-def get_collection():
-    return chromadb.Client().get_or_create_collection("pages_docs", metadata={"hnsw:space": "cosine"})
+class RAGRequest(BaseModel):
+    query:           str            = Field(..., min_length=1)
+    collection_name: str            = Field(default="default")
+    k:               int            = Field(default=5, ge=1, le=20)
+    model:           str            = Field(default="openai/gpt-4o-mini")
+    metadata_filter: Optional[dict] = None
 
 
-def embed(texts: list[str]) -> list[list[float]]:
-    resp = get_openai_client().embeddings.create(model="openai/text-embedding-3-small", input=texts)
-    return [e.embedding for e in sorted(resp.data, key=lambda x: x.index)]
+class RAGResponse(BaseModel):
+    answer:      str
+    sources:     list[dict]
+    chunks_used: int
+    latency_ms:  float
 
 
-def add_text(text: str, size: int = 500, overlap: int = 50) -> int:
-    chunks = [text[i:i + size] for i in range(0, len(text), size - overlap)]
-    col = get_collection()
-    start = col.count()
-    col.add(ids=[f"c{start + i}" for i in range(len(chunks))], documents=chunks, embeddings=embed(chunks))
-    return len(chunks)
+@router.post("/rag/query", response_model=RAGResponse)
+async def rag_query(request: RAGRequest, req: Request) -> RAGResponse:
+    start = time.perf_counter()
+    oai = req.app.state.openai
+
+    # 1. Embed query
+    emb_resp = await oai.embeddings.create(
+        model="openai/text-embedding-3-small",
+        input=[request.query],
+    )
+    q_vector = emb_resp.data[0].embedding
+
+    # 2. Retrieve from ChromaDB (stored in app state)
+    collection = getattr(req.app.state, "chroma_collections", {}).get(
+        request.collection_name
+    )
+    if collection is None:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Collection '{request.collection_name}' not found.",
+        )
+
+    query_kwargs: dict = {
+        "query_embeddings": [q_vector],
+        "n_results":        min(request.k, collection.count()),
+        "include":          ["documents", "distances", "metadatas"],
+    }
+    if request.metadata_filter:
+        query_kwargs["where"] = request.metadata_filter
+
+    results = collection.query(**query_kwargs)
+    chunks = results["documents"][0]
+    metas  = results["metadatas"][0]
+    dists  = results["distances"][0]
+
+    if not chunks:
+        return RAGResponse(
+            answer="No relevant documents found.",
+            sources=[], chunks_used=0,
+            latency_ms=round((time.perf_counter() - start) * 1000, 2),
+        )
+
+    # 3. Build context
+    context = "\n\n---\n\n".join(
+        f"[Source: {m.get('source', 'unknown')}]\n{chunk}"
+        for chunk, m in zip(chunks, metas)
+    )
+
+    # 4. Generate
+    response = await oai.chat.completions.create(
+        model=request.model,
+        max_tokens=1024,
+        messages=[
+            {"role": "system", "content": """Answer the question using ONLY the provided context.
+If the context is insufficient, say so clearly. Do not hallucinate."""},
+            {"role": "user", "content": f"Context:\n{context}\n\nQuestion: {request.query}"},
+        ],
+    )
+    answer = response.choices[0].message.content
+
+    sources = [
+        {"text": chunk[:100], "score": round(1 - dist / 2, 4), **meta}
+        for chunk, dist, meta in zip(chunks, dists, metas)
+    ]
+
+    return RAGResponse(
+        answer      = answer,
+        sources     = sources,
+        chunks_used = len(chunks),
+        latency_ms  = round((time.perf_counter() - start) * 1000, 2),
+    )
 
 
-def retrieve(query: str, k: int = 4) -> list[str]:
-    col = get_collection()
-    if col.count() == 0:
-        return []
-    res = col.query(query_embeddings=embed([query]), n_results=min(k, col.count()))
-    return res["documents"][0]
+@router.post("/rag/index")
+async def index_documents(req: Request, body: dict) -> dict:
+    """
+    Index documents into a named collection.
+    Body: {"collection_name": str, "documents": [{"text": str, "metadata": dict}]}
+    """
+    collection_name = body.get("collection_name", "default")
+    documents = body.get("documents", [])
+    if not documents:
+        raise HTTPException(status_code=400, detail="No documents provided.")
+
+    # Lazy-init ChromaDB collections in app state
+    if not hasattr(req.app.state, "chroma_collections"):
+        import chromadb
+        req.app.state.chroma_client = chromadb.Client()
+        req.app.state.chroma_collections = {}
+
+    if collection_name not in req.app.state.chroma_collections:
+        req.app.state.chroma_collections[collection_name] = (
+            req.app.state.chroma_client.get_or_create_collection(
+                collection_name, metadata={"hnsw:space": "cosine"}
+            )
+        )
+
+    col = req.app.state.chroma_collections[collection_name]
+    oai = req.app.state.openai
+
+    texts = [d["text"] for d in documents]
+    metas = [d.get("metadata", {}) for d in documents]
+
+    # Embed in batch
+    emb_resp = await oai.embeddings.create(model="openai/text-embedding-3-small", input=texts)
+    embeddings = [e.embedding for e in sorted(emb_resp.data, key=lambda x: x.index)]
+
+    col.add(
+        ids        = [f"{collection_name}_{i}_{hash(t) % 10**8}" for i, t in enumerate(texts)],
+        documents  = texts,
+        embeddings = embeddings,
+        metadatas  = metas,
+    )
+    return {"indexed": len(documents), "collection": collection_name, "total": col.count()}
