@@ -1,0 +1,5 @@
+openai
+chromadb
+pdfplumber
+streamlit
+python-dotenv

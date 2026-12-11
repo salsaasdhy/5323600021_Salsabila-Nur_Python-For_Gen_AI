@@ -1,0 +1,6 @@
+crewai
+fastapi
+uvicorn
+streamlit
+requests
+python-dotenv
