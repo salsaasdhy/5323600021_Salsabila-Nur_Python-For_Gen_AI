@@ -1,0 +1,1 @@
+Vector databases store dense numerical embeddings of text chunks. Cosine similarity and dot product are commonly used to find nearest neighbors in embedding space.

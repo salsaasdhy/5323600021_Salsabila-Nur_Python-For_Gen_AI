@@ -1,0 +1,21 @@
+id,question,ground_truth,answer,faithfulness,answer_relevance,context_recall
+1,What are the three stages of RAG?,"Offline indexing, online retrieval, and online generation.","The three stages of RAG are offline indexing, online retrieval, and online generation.",1.0,1.0,1.0
+2,What percentage of chunk overlap is recommended?,10% to 20% of the chunk size.,The recommended chunk overlap is between 10% and 20% of the chunk size.,1.0,1.0,1.0
+3,How does HyDE improve retrieval?,It generates and embeds a hypothetical answer instead of the raw query.,"HyDE improves retrieval by generating a hypothetical answer using an LLM and embedding that answer for retrieval, along with using self-query retrieval to extract semantic intent and structured metadata filters.",1.0,1.0,1.0
+4,What does self-query retrieval extract from a user query?,Semantic intent and structured metadata filters.,Self-query retrieval extracts semantic intent and structured metadata filters from a user query.,1.0,1.0,1.0
+5,What is the default k value in Reciprocal Rank Fusion?,k = 60.,The default k value in Reciprocal Rank Fusion is 60.,1.0,1.0,1.0
+6,Which two retrieval signals are combined in hybrid search?,Sparse BM25 scores and dense cosine similarity.,The two retrieval signals combined in hybrid search are sparse BM25 scores and dense cosine similarity.,1.0,1.0,0.5
+7,When is multi-hop RAG useful?,When initial retrieved context is incomplete and requires follow-up queries.,Multi-hop RAG is useful when the initial context is incomplete.,1.0,0.3,0.8
+8,What does context precision measure?,The proportion of retrieved chunks that are relevant.,Context precision measures the proportion of retrieved chunks that are genuinely relevant.,1.0,1.0,1.0
+9,How is faithfulness defined in RAG evaluation?,Whether every factual claim in the answer is supported by the context.,Faithfulness in RAG evaluation is defined as whether every factual claim in the generated answer is backed by context.,1.0,1.0,1.0
+10,What index structure does ChromaDB use?,HNSW indexing.,ChromaDB uses HNSW indexing.,1.0,1.0,1.0
+11,Which stage of RAG happens offline?,Indexing happens offline.,The offline indexing stage of RAG happens offline.,1.0,1.0,1.0
+12,Why do we add overlap between chunks?,To preserve context across chunk boundaries.,We add overlap between chunks to preserve boundary context.,1.0,0.7,0.8
+13,Does HyDE embed the user query directly?,"No, it embeds an LLM-generated hypothetical answer.",I do not have enough information.,0.0,0.0,1.0
+14,What parameter controls the blend in hybrid search?,Weight alpha.,The parameter that controls the blend in hybrid search is weight alpha.,1.0,1.0,1.0
+15,What distance metrics does ChromaDB support?,"Cosine, l2, and inner product.","ChromaDB supports cosine, l2, and inner product distance metrics.",1.0,1.0,1.0
+16,What is the RRF scoring formula?,1 / (k + rank).,The RRF scoring formula is 1 / (k + rank) with a default constant k = 60.,1.0,1.0,1.0
+17,Which stages of RAG run online?,Retrieval and generation.,The stages of RAG that run online are online retrieval and online generation.,1.0,1.0,0.5
+18,How many rounds does multi-hop RAG run?,Iterative rounds until enough context is gathered.,I do not have enough information.,0.0,0.0,0.5
+19,What is the capital city of France?,Paris (not in knowledge base).,I do not have enough information.,1.0,0.0,0.0
+20,Who won the 2022 FIFA World Cup?,Argentina (not in knowledge base).,I do not have enough information.,1.0,0.0,0.0
